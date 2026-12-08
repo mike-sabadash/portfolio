@@ -11,7 +11,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  HOST: 213.182.208.29
+  HOST: ${{ secrets.VPS_DEPLOY_HOST }}
+  VPS_DEPLOY_KNOWN_HOSTS: ${{ secrets.VPS_DEPLOY_KNOWN_HOSTS }}
   PORT: 2222
   DOMAIN: design.bannermatic.online
   ROOT: /var/www/design.bannermatic.online
@@ -46,14 +47,18 @@ jobs:
           install -m 700 -d ~/.ssh
           printf '%s\n' "${{ secrets.BANNERMATIC_SERVER_SSH_KEY }}" > ~/.ssh/key
           chmod 600 ~/.ssh/key
-          ssh-keyscan -p $PORT $HOST >> ~/.ssh/known_hosts
-          echo "SSH=ssh -i $HOME/.ssh/key -p $PORT -o IdentitiesOnly=yes root@$HOST" >> $GITHUB_ENV
+          test -n "$HOST" && test -n "$VPS_DEPLOY_KNOWN_HOSTS" || {
+            echo "VPS deploy host or pinned host keys are missing" >&2
+            exit 1
+          }
+          printf '%s\n' "$VPS_DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          echo "SSH=ssh -i $HOME/.ssh/key -p $PORT -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes root@$HOST" >> $GITHUB_ENV
 
       - name: Backup and upload
         run: |
           $SSH "set -e; mkdir -p $ROOT; rm -rf $ROOT-backup; cp -a $ROOT $ROOT-backup"
           rsync -az --delete \
-            -e "ssh -i $HOME/.ssh/key -p $PORT -o IdentitiesOnly=yes" dist/ root@$HOST:$ROOT/
+            -e "ssh -i $HOME/.ssh/key -p $PORT -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes" dist/ "root@$HOST":$ROOT/
 
       - name: Nginx host and HTTPS certificate
         run: |
